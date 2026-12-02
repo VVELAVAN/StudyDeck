@@ -344,12 +344,362 @@
     </li>`;
   }
 
-  // Feature renderers are expanded in their dedicated sections below.
+  // ---------------------------------------------------------------------------
+  // Plan generation and daily checklist
+  // ---------------------------------------------------------------------------
+
+  function parseTopicLines(value) {
+    return String(value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const separator = line.indexOf(':');
+      const hasSubject = separator > 0 && separator < line.length - 1;
+      const subject = (hasSubject ? line.slice(0, separator) : 'General').trim();
+      const title = (hasSubject ? line.slice(separator + 1) : line).trim();
+      return { id: uid('topic'), subject: subject || 'General', title };
+    }).filter((topic) => topic.title);
+  }
+
+  function revisionDayCount(totalDays) {
+    if (totalDays >= 8) return 3;
+    if (totalDays >= 3) return 2;
+    if (totalDays === 2) return 1;
+    return 0;
+  }
+
+  // Split a small topic list into manageable parts so no learning day is empty.
+  function createStudyUnits(topics, learningDays) {
+    if (topics.length >= learningDays) {
+      return topics.map((topic) => ({ ...topic, unitTitle: topic.title }));
+    }
+    const units = [];
+    const baseParts = Math.floor(learningDays / topics.length);
+    const extraParts = learningDays % topics.length;
+    topics.forEach((topic, topicIndex) => {
+      const parts = baseParts + (topicIndex < extraParts ? 1 : 0);
+      for (let part = 0; part < parts; part += 1) {
+        units.push({
+          ...topic,
+          unitTitle: `${topic.title} · Part ${part + 1}/${parts}`
+        });
+      }
+    });
+    return units;
+  }
+
+  function distributeUnits(units, dayCount) {
+    const days = Array.from({ length: dayCount }, () => []);
+    units.forEach((unit, index) => {
+      const dayIndex = Math.min(dayCount - 1, Math.floor((index * dayCount) / units.length));
+      days[dayIndex].push(unit);
+    });
+    return days;
+  }
+
+  // Largest-remainder allocation keeps every day's minutes equal to the chosen pace.
+  function allocateMinutes(totalMinutes, count, weights = []) {
+    if (!count) return [];
+    const safeWeights = Array.from({ length: count }, (_, index) => weights[index] || 1);
+    const weightTotal = safeWeights.reduce((sum, weight) => sum + weight, 0);
+    const raw = safeWeights.map((weight) => (totalMinutes * weight) / weightTotal);
+    const minutes = raw.map(Math.floor);
+    let remainder = Math.round(totalMinutes) - minutes.reduce((sum, value) => sum + value, 0);
+    const order = raw.map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+      .sort((a, b) => b.fraction - a.fraction);
+    let cursor = 0;
+    while (remainder > 0) {
+      minutes[order[cursor % order.length].index] += 1;
+      remainder -= 1;
+      cursor += 1;
+    }
+    return minutes;
+  }
+
+  function generatePlan(topics, examDate, dailyHours) {
+    const today = startOfToday();
+    const exam = parseLocalDate(examDate);
+    const totalDays = calendarDaysBetween(today, exam);
+    const reservedDays = revisionDayCount(totalDays);
+    const learningDays = totalDays - reservedDays;
+    const dailyMinutes = Math.round(dailyHours * 60);
+    const units = createStudyUnits(topics, learningDays);
+    const learningAssignments = distributeUnits(units, learningDays);
+    const plan = [];
+
+    learningAssignments.forEach((assignedUnits, dayIndex) => {
+      const minutes = allocateMinutes(dailyMinutes, assignedUnits.length);
+      plan.push({
+        id: uid('day'),
+        date: toISODate(addDays(today, dayIndex)),
+        kind: 'study',
+        items: assignedUnits.map((unit, index) => ({
+          id: uid('task'),
+          topicId: unit.id,
+          subject: unit.subject,
+          title: unit.unitTitle,
+          type: 'topic',
+          minutes: minutes[index],
+          done: false
+        }))
+      });
+    });
+
+    const revisionOnlyDays = Math.max(0, reservedDays - 1);
+    const revisionAssignments = revisionOnlyDays
+      ? distributeUnits(topics.map((topic) => ({ ...topic, unitTitle: topic.title })), revisionOnlyDays)
+      : [];
+
+    for (let revisionIndex = 0; revisionIndex < revisionOnlyDays; revisionIndex += 1) {
+      const assignedTopics = revisionAssignments[revisionIndex];
+      const items = assignedTopics.map((topic) => ({
+        topicId: topic.id,
+        subject: topic.subject,
+        title: `Revise ${topic.title}`,
+        type: 'revision'
+      }));
+      items.push({ subject: 'All topics', title: 'Active recall with flashcards', type: 'recall' });
+      if (!assignedTopics.length) {
+        items.push({ subject: 'All topics', title: 'Review notes and difficult questions', type: 'revision' });
+      }
+      const minutes = allocateMinutes(dailyMinutes, items.length);
+      plan.push({
+        id: uid('day'),
+        date: toISODate(addDays(today, learningDays + revisionIndex)),
+        kind: 'revision',
+        items: items.map((item, index) => ({
+          id: uid('task'), topicId: item.topicId || null, minutes: minutes[index], done: false, ...item
+        }))
+      });
+    }
+
+    if (reservedDays) {
+      const mockItems = [
+        { subject: 'Mock test', title: 'Complete a timed mock test', type: 'mock' },
+        { subject: 'Mock test', title: 'Review mistakes and note weak areas', type: 'review' },
+        { subject: 'Final prep', title: 'Prepare a final quick-review sheet', type: 'revision' }
+      ];
+      const minutes = allocateMinutes(dailyMinutes, mockItems.length, [0.6, 0.25, 0.15]);
+      plan.push({
+        id: uid('day'),
+        date: toISODate(addDays(today, totalDays - 1)),
+        kind: 'mock',
+        items: mockItems.map((item, index) => ({
+          id: uid('task'), topicId: null, minutes: minutes[index], done: false, ...item
+        }))
+      });
+    }
+
+    return { plan, totalDays, reservedDays, dailyMinutes };
+  }
+
+  function showPlanBuilder(editing = false) {
+    $('#plan-builder-layout').hidden = false;
+    $('#plan-output').hidden = true;
+    $('#edit-plan-button').hidden = true;
+    $('#cancel-plan-edit').hidden = !editing;
+    $('#generate-button-label').textContent = editing ? 'Regenerate my plan' : 'Generate my plan';
+    $('#plan-form-title').textContent = editing ? 'Adjust your study plan' : 'Build your path to exam day';
+    if (editing) {
+      $('#exam-date').value = state.examDate;
+      $('#study-hours').value = state.planConfig.dailyHours;
+      $('#topics-input').value = state.topics.map((topic) => topic.subject === 'General' ? topic.title : `${topic.subject}: ${topic.title}`).join('\n');
+      updateTopicCount();
+      $('#plan-form-title').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#exam-date').focus({ preventScroll: true });
+    }
+  }
+
+  function updateTopicCount() {
+    const count = String($('#topics-input').value || '').split(/\r?\n/).filter((line) => line.trim()).length;
+    $('#topic-count').textContent = pluralize(count, 'topic');
+  }
+
+  function validatePlanForm() {
+    const examDate = $('#exam-date').value;
+    const hours = Number($('#study-hours').value);
+    const topics = parseTopicLines($('#topics-input').value);
+    const exam = parseLocalDate(examDate);
+    const error = $('#plan-form-error');
+    $$('#plan-form [aria-invalid="true"]').forEach((field) => field.removeAttribute('aria-invalid'));
+
+    let message = '';
+    let invalidField = null;
+    if (!exam || calendarDaysBetween(startOfToday(), exam) < 1) {
+      message = 'Choose an exam date after today so there is time to build your plan.';
+      invalidField = $('#exam-date');
+    } else if (!Number.isFinite(hours) || hours < 0.5 || hours > 16) {
+      message = 'Study time must be between 0.5 and 16 hours per day.';
+      invalidField = $('#study-hours');
+    } else if (!topics.length) {
+      message = 'Add at least one subject or topic, with one topic per line.';
+      invalidField = $('#topics-input');
+    } else if (topics.length > 200) {
+      message = 'Keep your plan to 200 topics or fewer. Try combining closely related topics.';
+      invalidField = $('#topics-input');
+    } else if (calendarDaysBetween(startOfToday(), exam) > 3650) {
+      message = 'Choose an exam date within the next 10 years.';
+      invalidField = $('#exam-date');
+    }
+
+    if (message) {
+      error.textContent = message;
+      invalidField.setAttribute('aria-invalid', 'true');
+      invalidField.focus();
+      return null;
+    }
+    error.textContent = '';
+    return { examDate, hours, topics };
+  }
+
+  function handlePlanSubmit(event) {
+    event.preventDefault();
+    const values = validatePlanForm();
+    if (!values) return;
+    if (state.plan.length) {
+      const approved = window.confirm('Regenerating your plan will replace the current schedule and its checklist progress. Your flashcards will not be changed. Continue?');
+      if (!approved) return;
+    }
+
+    const generated = generatePlan(values.topics, values.examDate, values.hours);
+    if (generated.plan.some((day) => day.items.some((item) => item.minutes < 1))) {
+      $('#plan-form-error').textContent = 'There are too many sessions for the available study time. Add more days, increase your daily hours, or combine related topics.';
+      return;
+    }
+
+    state.examDate = values.examDate;
+    state.topics = values.topics;
+    state.plan = generated.plan;
+    state.planConfig = {
+      dailyHours: values.hours,
+      totalDays: generated.totalDays,
+      revisionDays: generated.reservedDays,
+      generatedAt: new Date().toISOString()
+    };
+    saveState();
+    $('#plan-form').reset();
+    $('#study-hours').value = values.hours;
+    $('#plan-form-error').textContent = '';
+    renderAll();
+    showToast(`Your ${pluralize(generated.totalDays, 'day')} plan is ready. Let’s get started.`);
+    $('#plan-title').focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function dayTitle(day) {
+    const date = parseLocalDate(day.date);
+    return new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(date);
+  }
+
+  function daySubtitle(day) {
+    if (day.kind === 'mock') return 'Simulate exam conditions, then learn from every mistake';
+    if (day.kind === 'revision') return 'Review key topics and strengthen active recall';
+    const titles = [...new Set(day.items.map((item) => item.title))];
+    return titles.join(' · ');
+  }
+
+  function dayTemplate(day) {
+    const date = parseLocalDate(day.date);
+    const today = toISODate(startOfToday());
+    const complete = day.items.length > 0 && day.items.every((item) => item.done);
+    const completed = day.items.filter((item) => item.done).length;
+    const percent = day.items.length ? Math.round((completed / day.items.length) * 100) : 0;
+    const totalMinutes = day.items.reduce((sum, item) => sum + (Number(item.minutes) || 0), 0);
+    const kindLabel = day.kind === 'study' ? 'Study' : day.kind === 'revision' ? 'Revision' : 'Mock test';
+    return `<details class="day-card ${day.date === today ? 'is-today' : ''} ${complete ? 'is-complete' : ''}" data-day-card="${escapeHTML(day.id)}">
+      <summary>
+        <span class="day-date-block"><span>${new Intl.DateTimeFormat(undefined, { month: 'short' }).format(date)}</span><strong>${date.getDate()}</strong><span>${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date)}</span></span>
+        <div class="day-heading"><div class="day-title-row"><h3>${escapeHTML(dayTitle(day))}</h3>${day.date === today ? '<span class="today-label">Today</span>' : ''}<span class="type-pill ${escapeHTML(day.kind)}">${kindLabel}</span></div><p class="day-subtitle">${escapeHTML(daySubtitle(day))}</p></div>
+        <div class="day-summary-progress"><div><span>${completed}/${day.items.length} done</span><strong>${percent}%</strong></div><div class="progress-track"><span style="width:${percent}%"></span></div></div>
+        <span class="day-time">${icon('clock')} ${formatMinutes(totalMinutes)}</span>
+        <span class="day-chevron">${icon('chevron')}</span>
+      </summary>
+      <div class="day-card-body"><ul class="day-tasks">${day.items.map((item) => taskTemplate(item, day.id, 'schedule')).join('')}</ul></div>
+    </details>`;
+  }
+
   function renderPlan() {
     const hasPlan = state.plan.length > 0;
+    const openDays = new Set($$('#schedule-list details[open]').map((details) => details.dataset.dayCard));
+    const hadSchedule = $('#schedule-list').children.length > 0;
     $('#plan-builder-layout').hidden = hasPlan;
     $('#plan-output').hidden = !hasPlan;
     $('#edit-plan-button').hidden = !hasPlan;
+    if (!hasPlan) {
+      $('#schedule-list').innerHTML = '';
+      $('#study-hours').value = state.planConfig.dailyHours || 3;
+      if (state.examDate && parseLocalDate(state.examDate) > startOfToday()) $('#exam-date').value = state.examDate;
+      updateTopicCount();
+      return;
+    }
+
+    const progress = getPlanProgress();
+    $('#plan-overview-title').textContent = progress.percent === 100 ? 'Plan complete — great work' : progress.percent ? 'Plan in progress' : 'Your roadmap is ready';
+    $('#plan-progress-copy').textContent = `${progress.completed} of ${progress.total} tasks complete`;
+    $('#plan-progress-percent').textContent = `${progress.percent}%`;
+    $('#plan-progress').setAttribute('aria-valuenow', String(progress.percent));
+    $('#plan-progress-bar').style.width = `${progress.percent}%`;
+    $('#plan-exam-date').textContent = formatDate(state.examDate, { year: undefined });
+    $('#plan-daily-hours').textContent = `${state.planConfig.dailyHours} ${Number(state.planConfig.dailyHours) === 1 ? 'hour' : 'hours'}`;
+    $('#plan-revision-days').textContent = state.planConfig.revisionDays ? `${pluralize(state.planConfig.revisionDays, 'final day')}` : 'Included in study';
+    $('#schedule-caption').textContent = `${pluralize(state.planConfig.totalDays, 'day')} · ${pluralize(state.topics.length, 'topic')} · ${state.planConfig.revisionDays ? `Last ${state.planConfig.revisionDays} days reserved` : 'Revision included'}`;
+    $('#schedule-list').innerHTML = state.plan.map(dayTemplate).join('');
+
+    if (hadSchedule) {
+      $$('#schedule-list details').forEach((details) => { details.open = openDays.has(details.dataset.dayCard); });
+    } else {
+      const today = toISODate(startOfToday());
+      const firstOpen = state.plan.find((day) => day.date >= today && day.items.some((item) => !item.done)) || state.plan[0];
+      const details = $(`[data-day-card="${firstOpen.id}"]`);
+      if (details) details.open = true;
+    }
+    const allOpen = $$('#schedule-list details').every((details) => details.open);
+    $('#toggle-all-days').textContent = allOpen ? 'Collapse all' : 'Expand all';
+  }
+
+  function handleTaskChange(event) {
+    const input = event.target.closest('input[data-task-id]');
+    if (!input) return;
+    const day = state.plan.find((entry) => entry.id === input.dataset.dayId);
+    const task = day && day.items.find((item) => item.id === input.dataset.taskId);
+    if (!task) return;
+    task.done = input.checked;
+    saveState();
+    const focusId = input.id;
+    const shouldRestoreFocus = currentView() === 'plan' && focusId.startsWith('schedule-');
+    renderDashboard();
+    renderPlan();
+    if (shouldRestoreFocus) {
+      const replacement = $$('input[data-task-id]').find((checkbox) => checkbox.id === focusId);
+      if (replacement) replacement.focus({ preventScroll: true });
+    }
+    const dayComplete = day.items.every((item) => item.done);
+    if (dayComplete) showToast('Day complete. Excellent work—take a well-earned break.');
+  }
+
+  function bindPlanEvents() {
+    $('#plan-form').addEventListener('submit', handlePlanSubmit);
+    $('#topics-input').addEventListener('input', updateTopicCount);
+    $('#plan-form').addEventListener('input', () => { $('#plan-form-error').textContent = ''; });
+    $('#edit-plan-button').addEventListener('click', () => showPlanBuilder(true));
+    $('#cancel-plan-edit').addEventListener('click', () => {
+      $('#plan-form-error').textContent = '';
+      renderPlan();
+    });
+    $('#toggle-all-days').addEventListener('click', () => {
+      const days = $$('#schedule-list details');
+      const shouldOpen = !days.every((details) => details.open);
+      days.forEach((details) => { details.open = shouldOpen; });
+      $('#toggle-all-days').textContent = shouldOpen ? 'Collapse all' : 'Expand all';
+    });
+    $('#jump-today').addEventListener('click', () => {
+      const today = toISODate(startOfToday());
+      const target = state.plan.find((day) => day.date === today) || state.plan.find((day) => day.date > today) || state.plan[state.plan.length - 1];
+      if (!target) return;
+      const details = $(`[data-day-card="${target.id}"]`);
+      if (!details) return;
+      details.open = true;
+      details.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('summary', details).focus({ preventScroll: true });
+    });
+    document.addEventListener('change', handleTaskChange);
   }
 
   function renderFlashcards() {
@@ -406,6 +756,7 @@
     $('#exam-date').min = toISODate(addDays(startOfToday(), 1));
     $('#today-date-chip').textContent = formatDate(toISODate(startOfToday()), { weekday: 'short', year: undefined });
     bindShellEvents();
+    bindPlanEvents();
     renderNavigation();
     renderAll();
     window.clearInterval(countdownTimer);

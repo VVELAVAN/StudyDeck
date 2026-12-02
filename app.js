@@ -10,6 +10,7 @@
   let toastTimer;
   let countdownTimer;
   let quizSession = null;
+  let pendingImport = null;
   let state = loadState();
 
   // ---------------------------------------------------------------------------
@@ -577,6 +578,7 @@
     saveState();
     $('#plan-form').reset();
     $('#study-hours').value = values.hours;
+    updateTopicCount();
     $('#plan-form-error').textContent = '';
     renderAll();
     showToast(`Your ${pluralize(generated.totalDays, 'day')} plan is ready. Let’s get started.`);
@@ -1065,6 +1067,204 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // JSON backup and restore
+  // ---------------------------------------------------------------------------
+
+  function exportData() {
+    const backup = {
+      ...state,
+      app: 'StudyDeck',
+      version: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString()
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `studydeck-backup-${toISODate(startOfToday())}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Backup downloaded. Keep it somewhere safe.');
+  }
+
+  function importError(message) {
+    throw new Error(message);
+  }
+
+  function validISOString(value, fallback) {
+    return typeof value === 'string' && Number.isFinite(new Date(value).getTime()) ? value : fallback;
+  }
+
+  function uniqueImportedId(value, prefix, usedIds) {
+    let id = typeof value === 'string' && value.length <= 150 ? value : '';
+    if (!id || usedIds.has(id)) id = uid(prefix);
+    usedIds.add(id);
+    return id;
+  }
+
+  function normalizeImportedState(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) importError('This file does not contain a StudyDeck backup.');
+    if (data.version !== SCHEMA_VERSION) importError('This backup version is not supported. Choose a StudyDeck version 1 backup.');
+    if (!Array.isArray(data.topics) || !Array.isArray(data.plan) || !Array.isArray(data.cards)) {
+      importError('The backup is missing plan or flashcard data.');
+    }
+    if (data.topics.length > 500 || data.plan.length > 4000 || data.cards.length > 5000) {
+      importError('This backup is too large to import safely.');
+    }
+    if (typeof data.examDate !== 'string' || (data.examDate && !parseLocalDate(data.examDate))) {
+      importError('The backup contains an invalid exam date.');
+    }
+    if (data.plan.length && !data.examDate) importError('A scheduled plan must include an exam date.');
+
+    const clean = createDefaultState();
+    clean.examDate = data.examDate;
+    clean.createdAt = validISOString(data.createdAt, clean.createdAt);
+    clean.updatedAt = validISOString(data.updatedAt, null);
+    const theme = data.settings && data.settings.theme;
+    clean.settings.theme = ['light', 'dark', 'system'].includes(theme) ? theme : 'system';
+
+    const topicIds = new Set();
+    clean.topics = data.topics.map((topic) => {
+      if (!topic || typeof topic.title !== 'string' || !topic.title.trim() || topic.title.length > 1000) {
+        importError('One of the topics in this backup is invalid.');
+      }
+      return {
+        id: uniqueImportedId(topic.id, 'topic', topicIds),
+        subject: typeof topic.subject === 'string' && topic.subject.trim() ? topic.subject.trim().slice(0, 200) : 'General',
+        title: topic.title.trim()
+      };
+    });
+
+    const dayIds = new Set();
+    const taskIds = new Set();
+    clean.plan = data.plan.map((day) => {
+      if (!day || !parseLocalDate(day.date) || !['study', 'revision', 'mock'].includes(day.kind) || !Array.isArray(day.items) || !day.items.length || day.items.length > 500) {
+        importError('One of the schedule days in this backup is invalid.');
+      }
+      return {
+        id: uniqueImportedId(day.id, 'day', dayIds),
+        date: day.date,
+        kind: day.kind,
+        items: day.items.map((item) => {
+          if (!item || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 1200) {
+            importError('One of the checklist tasks in this backup is invalid.');
+          }
+          const minutes = Number(item.minutes);
+          if (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440) importError('A checklist task has an invalid duration.');
+          return {
+            id: uniqueImportedId(item.id, 'task', taskIds),
+            topicId: typeof item.topicId === 'string' ? item.topicId : null,
+            subject: typeof item.subject === 'string' ? item.subject.slice(0, 200) : 'General',
+            title: item.title.trim(),
+            type: typeof item.type === 'string' ? item.type.slice(0, 40) : 'topic',
+            minutes: Math.round(minutes),
+            done: item.done === true
+          };
+        })
+      };
+    });
+
+    const cardIds = new Set();
+    const now = new Date().toISOString();
+    clean.cards = data.cards.map((card) => {
+      if (!card || typeof card.topic !== 'string' || !card.topic.trim() || card.topic.length > 100
+        || typeof card.question !== 'string' || !card.question.trim() || card.question.length > 1000
+        || typeof card.answer !== 'string' || !card.answer.trim() || card.answer.length > 2000) {
+        importError('One of the flashcards in this backup is invalid.');
+      }
+      const nonNegative = (value) => Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
+      return {
+        id: uniqueImportedId(card.id, 'card', cardIds),
+        topic: card.topic.trim(),
+        question: card.question.trim(),
+        answer: card.answer.trim(),
+        createdAt: validISOString(card.createdAt, now),
+        updatedAt: validISOString(card.updatedAt, now),
+        dueAt: validISOString(card.dueAt, now),
+        repetitions: nonNegative(card.repetitions),
+        intervalDays: nonNegative(card.intervalDays),
+        correctCount: nonNegative(card.correctCount),
+        missedCount: nonNegative(card.missedCount),
+        lastResult: ['correct', 'missed'].includes(card.lastResult) ? card.lastResult : null,
+        lastReviewedAt: validISOString(card.lastReviewedAt, null)
+      };
+    });
+
+    const config = data.planConfig && typeof data.planConfig === 'object' ? data.planConfig : {};
+    const dailyHours = Number(config.dailyHours);
+    clean.planConfig = {
+      dailyHours: Number.isFinite(dailyHours) && dailyHours >= 0.5 && dailyHours <= 16 ? dailyHours : 3,
+      totalDays: clean.plan.length,
+      revisionDays: clean.plan.filter((day) => day.kind !== 'study').length,
+      generatedAt: validISOString(config.generatedAt, null)
+    };
+    return clean;
+  }
+
+  function resetImportPicker() {
+    pendingImport = null;
+    $('#import-file').value = '';
+    $('#import-file-label').textContent = 'Choose a JSON file';
+    $('#import-data-button').disabled = true;
+    $('#import-error').textContent = '';
+  }
+
+  async function handleImportFile() {
+    const file = $('#import-file').files[0];
+    resetImportPicker();
+    if (!file) return;
+    $('#import-file-label').textContent = file.name;
+    if (file.size > 5 * 1024 * 1024) {
+      $('#import-error').textContent = 'Choose a JSON backup smaller than 5 MB.';
+      return;
+    }
+    try {
+      const text = await file.text();
+      pendingImport = normalizeImportedState(JSON.parse(text));
+      $('#import-data-button').disabled = false;
+      $('#import-error').textContent = '';
+    } catch (error) {
+      pendingImport = null;
+      $('#import-data-button').disabled = true;
+      $('#import-error').textContent = error instanceof SyntaxError
+        ? 'This is not valid JSON. Choose an unedited StudyDeck backup file.'
+        : error.message;
+    }
+  }
+
+  function importData() {
+    if (!pendingImport) return;
+    const approved = window.confirm('Import this backup and replace all StudyDeck data currently saved in this browser? This cannot be undone.');
+    if (!approved) return;
+    const previousState = state;
+    if (quizSession) endQuiz();
+    state = pendingImport;
+    pendingImport = null;
+    if (!saveState()) {
+      state = previousState;
+      return;
+    }
+    $('#data-dialog').close();
+    renderAll();
+    if (currentView() !== 'dashboard') window.location.hash = 'dashboard';
+    else renderNavigation(true);
+    showToast('Backup imported successfully. Welcome back.');
+  }
+
+  function bindDataEvents() {
+    $('#open-data-dialog').addEventListener('click', () => {
+      resetImportPicker();
+      $('#data-dialog').showModal();
+    });
+    $('#data-dialog').addEventListener('close', resetImportPicker);
+    $('#export-data-button').addEventListener('click', exportData);
+    $('#import-file').addEventListener('change', handleImportFile);
+    $('#import-data-button').addEventListener('click', importData);
+  }
+
   function renderAll() {
     applyTheme();
     renderDashboard();
@@ -1116,6 +1316,7 @@
     bindShellEvents();
     bindPlanEvents();
     bindFlashcardEvents();
+    bindDataEvents();
     renderNavigation();
     renderAll();
     window.clearInterval(countdownTimer);

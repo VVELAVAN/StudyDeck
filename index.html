@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -79,7 +79,7 @@
           <svg class="icon theme-icon-light"><use href="#icon-moon"></use></svg>
           <svg class="icon theme-icon-dark"><use href="#icon-sun"></use></svg>
         </button>
-        <button class="button button-secondary backup-button" id="open-data-dialog" type="button">
+        <button class="button button-secondary backup-button" id="open-data-dialog" type="button" aria-label="Open backup and restore" title="Backup and restore">
           <svg class="icon"><use href="#icon-database"></use></svg><span>Backup</span>
         </button>
       </div>
@@ -114,7 +114,7 @@
             </div>
             <span class="countdown-icon"><svg class="icon"><use href="#icon-target"></use></svg></span>
           </div>
-          <dl class="countdown-grid" aria-label="Time remaining until the exam">
+          <dl class="countdown-grid">
             <div><dd id="countdown-days">--</dd><dt>Days</dt></div>
             <div><dd id="countdown-hours">--</dd><dt>Hours</dt></div>
             <div><dd id="countdown-minutes">--</dd><dt>Mins</dt></div>
@@ -127,7 +127,7 @@
         </article>
       </div>
 
-      <div class="stats-grid" aria-label="Study overview">
+      <div class="stats-grid" role="group" aria-label="Study overview">
         <article class="stat-card">
           <div class="stat-card-top"><span class="stat-icon purple"><svg class="icon"><use href="#icon-check"></use></svg></span><span class="stat-label">Plan progress</span></div>
           <p class="stat-value" id="stat-progress">0<span>%</span></p>
@@ -245,7 +245,7 @@
           <div class="page-heading-actions"><button class="button button-secondary" id="add-card-button" type="button"><svg class="icon"><use href="#icon-plus"></use></svg> Add card</button><button class="button button-primary" id="start-quiz-button" type="button"><svg class="icon"><use href="#icon-play"></use></svg> Quiz me</button></div>
         </div>
 
-        <div class="flashcard-stats stats-grid" aria-label="Flashcard overview">
+        <div class="flashcard-stats stats-grid" role="group" aria-label="Flashcard overview">
           <article class="stat-card"><div class="stat-card-top"><span class="stat-icon purple"><svg class="icon"><use href="#icon-cards"></use></svg></span><span class="stat-label">Total cards</span></div><p class="stat-value" id="card-stat-total">0</p><p class="stat-caption" id="card-stat-topics">Across 0 topics</p></article>
           <article class="stat-card"><div class="stat-card-top"><span class="stat-icon orange"><svg class="icon"><use href="#icon-clock"></use></svg></span><span class="stat-label">Due for review</span></div><p class="stat-value" id="card-stat-due">0</p><p class="stat-caption">Ready when you are</p></article>
           <article class="stat-card"><div class="stat-card-top"><span class="stat-icon green"><svg class="icon"><use href="#icon-check"></use></svg></span><span class="stat-label">Recall rate</span></div><p class="stat-value" id="card-stat-recall">—</p><p class="stat-caption" id="card-stat-reviewed">No reviews yet</p></article>
@@ -276,7 +276,7 @@
         <div id="quiz-active">
           <article class="quiz-card" id="quiz-card">
             <div class="quiz-card-header"><span class="topic-pill" id="quiz-card-topic">Topic</span><span class="quiz-card-number" id="quiz-card-number">Card 01</span></div>
-            <div class="quiz-question-wrap"><p class="quiz-side-label">Question</p><h2 id="quiz-question"></h2></div>
+            <div class="quiz-question-wrap"><p class="quiz-side-label">Question</p><h2 id="quiz-question">Loading question…</h2></div>
             <div class="quiz-answer" id="quiz-answer-wrap" hidden><p class="quiz-side-label">Answer</p><p id="quiz-answer"></p></div>
             <div class="quiz-card-footer"><span id="quiz-card-hint"><svg class="icon"><use href="#icon-cards"></use></svg> Take a moment to recall</span><span class="keyboard-hint">Press <kbd>Space</kbd> to reveal</span></div>
           </article>
@@ -313,10 +313,10 @@
   </dialog>
 
   <dialog class="app-dialog data-dialog" id="data-dialog" aria-labelledby="data-dialog-title">
-    <div class="dialog-header"><div><p class="section-kicker">Your data, your control</p><h2 id="data-dialog-title">Backup & restore</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog="data-dialog" aria-label="Close dialog"><svg class="icon"><use href="#icon-close"></use></svg></button></div>
+    <div class="dialog-header"><div><p class="section-kicker">Your data, your control</p><h2 id="data-dialog-title">Backup &amp; restore</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog="data-dialog" aria-label="Close dialog"><svg class="icon"><use href="#icon-close"></use></svg></button></div>
     <p class="dialog-intro">StudyDeck saves automatically in this browser. Export a backup before clearing browser data or switching devices.</p>
     <section class="data-option"><span class="data-option-icon"><svg class="icon"><use href="#icon-download"></use></svg></span><div><h3>Export your data</h3><p>Download your plan, progress, flashcards, and settings as a JSON file.</p><button class="button button-secondary button-small" id="export-data-button" type="button"><svg class="icon"><use href="#icon-download"></use></svg> Download backup</button></div></section>
-    <section class="data-option"><span class="data-option-icon"><svg class="icon"><use href="#icon-upload"></use></svg></span><div><h3>Import a backup</h3><p>Choose a StudyDeck JSON file. Importing replaces the data currently in this browser.</p><label class="file-picker" for="import-file"><svg class="icon"><use href="#icon-file"></use></svg><span id="import-file-label">Choose a JSON file</span><input type="file" id="import-file" accept=".json,application/json"></label><button class="button button-primary button-small" id="import-data-button" type="button" disabled><svg class="icon"><use href="#icon-upload"></use></svg> Import & replace data</button></div></section>
+    <section class="data-option"><span class="data-option-icon"><svg class="icon"><use href="#icon-upload"></use></svg></span><div><h3>Import a backup</h3><p>Choose a StudyDeck JSON file. Importing replaces the data currently in this browser.</p><label class="file-picker"><svg class="icon"><use href="#icon-file"></use></svg><span id="import-file-label">Choose a JSON file</span><input type="file" id="import-file" accept=".json,application/json"></label><button class="button button-primary button-small" id="import-data-button" type="button" disabled><svg class="icon"><use href="#icon-upload"></use></svg> Import &amp; replace data</button></div></section>
     <p class="form-error" id="import-error" role="alert"></p>
     <div class="data-dialog-footer"><svg class="icon"><use href="#icon-lock"></use></svg> Files are processed locally and never uploaded.</div>
   </dialog>

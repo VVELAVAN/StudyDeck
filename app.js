@@ -330,7 +330,7 @@
       return `<div class="week-day ${isToday ? 'is-today' : ''}">
         <span class="week-date"><span>${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date)}</span><strong>${date.getDate()}</strong></span>
         <div class="week-day-info"><strong>${day.kind === 'study' ? (subjects.join(', ') || 'Study session') : day.kind === 'mock' ? 'Mock test & review' : 'Revision session'}</strong><span>${pluralize(day.items.length, 'task')} · ${formatMinutes(day.items.reduce((sum, item) => sum + item.minutes, 0))}</span></div>
-        <span class="week-day-status ${complete ? 'done' : escapeHTML(day.kind)}" aria-label="${complete ? 'Complete' : escapeHTML(day.kind)}"></span>
+        <span class="week-day-status ${complete ? 'done' : escapeHTML(day.kind)}" role="img" aria-label="${complete ? 'Complete' : escapeHTML(day.kind)}"></span>
       </div>`;
     }).join('')}</div>`;
   }
@@ -666,7 +666,8 @@
     task.done = input.checked;
     saveState();
     const focusId = input.id;
-    const shouldRestoreFocus = currentView() === 'plan' && focusId.startsWith('schedule-');
+    const shouldRestoreFocus = (currentView() === 'plan' && focusId.startsWith('schedule-'))
+      || (currentView() === 'dashboard' && focusId.startsWith('dashboard-'));
     renderDashboard();
     renderPlan();
     if (shouldRestoreFocus) {
@@ -1055,6 +1056,8 @@
       const target = event.target;
       if (target.matches('input, textarea, select') || target.isContentEditable) return;
       if (event.code === 'Space' && !quizSession.answerVisible) {
+        // Let focused controls keep their native Space behavior (including End session).
+        if (target.closest('button, a, summary')) return;
         event.preventDefault();
         revealAnswer();
       } else if (event.key === '1' && quizSession.answerVisible) {

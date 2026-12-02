@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="StudyDeck is a private, browser-based study planner and flashcard app. Build a plan, track daily progress, and review what matters.">
+  <meta name="theme-color" content="#f5f6fa">
+  <meta name="color-scheme" content="light dark">
+  <title>StudyDeck — Your path to exam day</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%235a50d8'/%3E%3Cpath d='m16 22 16-8 16 8-16 8-16-8Zm0 10 16 8 16-8M16 42l16 8 16-8' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem('studydeck.v1') || 'null');
+        var theme = saved && saved.settings && saved.settings.theme;
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+      } catch (_) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    }());
+  </script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="icon-logo" viewBox="0 0 24 24"><path d="m4 7 8-4 8 4-8 4-8-4Z"/><path d="m4 12 8 4 8-4M4 17l8 4 8-4"/></symbol>
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol>
+    <symbol id="icon-cards" viewBox="0 0 24 24"><rect x="7" y="3" width="14" height="17" rx="2"/><path d="M17 20H5a2 2 0 0 1-2-2V7M11 8h6M11 12h6M11 16h4"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></symbol>
+    <symbol id="icon-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4V4ZM20 4h-4a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h4V4Z"/></symbol>
+    <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 9-12h-7l1-8Z"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7V5Z"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l3.5-.7L20 6.8 17.2 4 4.7 16.5 4 20Z"/></symbol>
+    <symbol id="icon-shuffle" viewBox="0 0 24 24"><path d="M3 7h3c4 0 6 10 10 10h5M18 14l3 3-3 3M3 17h3c1.5 0 2.7-1.4 3.8-3.2M14.2 10.2C15 8.4 15.8 7 16 7h5M18 4l3 3-3 3"/></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  </svg>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand" href="#dashboard" aria-label="StudyDeck home">
+        <span class="brand-mark"><svg class="icon"><use href="#icon-logo"></use></svg></span>
+        <span>StudyDeck<span class="brand-dot">.</span></span>
+      </a>
+
+      <nav class="main-nav" aria-label="Main navigation">
+        <a class="nav-link" href="#dashboard" data-nav="dashboard">
+          <svg class="icon"><use href="#icon-home"></use></svg><span>Home</span>
+        </a>
+        <a class="nav-link" href="#plan" data-nav="plan">
+          <svg class="icon"><use href="#icon-calendar"></use></svg><span>Study plan</span>
+        </a>
+        <a class="nav-link" href="#flashcards" data-nav="flashcards">
+          <svg class="icon"><use href="#icon-cards"></use></svg><span>Flashcards</span>
+        </a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-button" id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
+          <svg class="icon theme-icon-light"><use href="#icon-moon"></use></svg>
+          <svg class="icon theme-icon-dark"><use href="#icon-sun"></use></svg>
+        </button>
+        <button class="button button-secondary backup-button" id="open-data-dialog" type="button">
+          <svg class="icon"><use href="#icon-database"></use></svg><span>Backup</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-content">
+    <section class="view" id="dashboard-view" data-view="dashboard" aria-labelledby="dashboard-title">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Your study space</p>
+          <h1 id="dashboard-title" tabindex="-1">Small steps.<br><span>Stronger results.</span></h1>
+          <p class="hero-description" id="dashboard-description">Turn your exam date into a focused, achievable plan—then show up one day at a time.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#plan" id="dashboard-plan-cta">
+              <svg class="icon"><use href="#icon-calendar"></use></svg><span>Build my study plan</span><svg class="icon arrow-icon"><use href="#icon-arrow"></use></svg>
+            </a>
+            <button class="button button-quiet" id="dashboard-quiz-cta" type="button">
+              <svg class="icon"><use href="#icon-play"></use></svg> Quiz me
+            </button>
+          </div>
+          <p class="privacy-note"><svg class="icon"><use href="#icon-lock"></use></svg> Private by design. Everything stays in your browser.</p>
+        </div>
+
+        <article class="countdown-card" aria-labelledby="countdown-title">
+          <div class="countdown-orbit orbit-one"></div>
+          <div class="countdown-orbit orbit-two"></div>
+          <div class="countdown-header">
+            <div>
+              <p class="countdown-kicker">The countdown is on</p>
+              <h2 id="countdown-title">Until exam day</h2>
+            </div>
+            <span class="countdown-icon"><svg class="icon"><use href="#icon-target"></use></svg></span>
+          </div>
+          <dl class="countdown-grid" aria-label="Time remaining until the exam">
+            <div><dd id="countdown-days">--</dd><dt>Days</dt></div>
+            <div><dd id="countdown-hours">--</dd><dt>Hours</dt></div>
+            <div><dd id="countdown-minutes">--</dd><dt>Mins</dt></div>
+            <div><dd id="countdown-seconds">--</dd><dt>Secs</dt></div>
+          </dl>
+          <div class="countdown-footer">
+            <p id="exam-date-label">Set your exam date to start the countdown.</p>
+            <a href="#plan" id="countdown-edit" aria-label="Set or edit exam date"><svg class="icon"><use href="#icon-arrow"></use></svg></a>
+          </div>
+        </article>
+      </div>
+
+      <div class="stats-grid" aria-label="Study overview">
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon purple"><svg class="icon"><use href="#icon-check"></use></svg></span><span class="stat-label">Plan progress</span></div>
+          <p class="stat-value" id="stat-progress">0<span>%</span></p>
+          <div class="progress-track" role="progressbar" aria-label="Overall plan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="overall-progress"><span id="overall-progress-bar"></span></div>
+          <p class="stat-caption" id="stat-progress-caption">No tasks completed yet</p>
+        </article>
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon green"><svg class="icon"><use href="#icon-clock"></use></svg></span><span class="stat-label">Planned study time</span></div>
+          <p class="stat-value" id="stat-hours">0<span> hrs</span></p>
+          <p class="stat-caption" id="stat-hours-caption">Build a plan to see your hours</p>
+        </article>
+        <article class="stat-card">
+          <div class="stat-card-top"><span class="stat-icon orange"><svg class="icon"><use href="#icon-cards"></use></svg></span><span class="stat-label">Cards due</span></div>
+          <p class="stat-value" id="stat-due">0</p>
+          <p class="stat-caption" id="stat-due-caption">Add cards to start reviewing</p>
+        </article>
+      </div>
+
+      <div class="dashboard-grid">
+        <article class="panel today-panel">
+          <div class="panel-header">
+            <div><p class="section-kicker">Daily checklist</p><h2>Today’s focus</h2></div>
+            <span class="date-chip" id="today-date-chip"></span>
+          </div>
+          <div id="today-content"></div>
+        </article>
+
+        <article class="panel week-panel">
+          <div class="panel-header">
+            <div><p class="section-kicker">Your schedule</p><h2>Coming up</h2></div>
+            <a class="text-link" href="#plan">Full plan <svg class="icon"><use href="#icon-arrow"></use></svg></a>
+          </div>
+          <div id="week-content"></div>
+        </article>
+      </div>
+
+      <article class="review-banner" id="review-banner">
+        <div class="review-illustration" aria-hidden="true">
+          <span class="mini-card mini-card-back"></span><span class="mini-card mini-card-front"><svg class="icon"><use href="#icon-bolt"></use></svg></span>
+        </div>
+        <div class="review-banner-copy"><p class="section-kicker">Quick recall</p><h2>A few cards now, a stronger memory later.</h2><p id="review-banner-text">Create flashcards and turn spare moments into progress.</p></div>
+        <button class="button button-light" id="review-quiz-cta" type="button">Review flashcards <svg class="icon"><use href="#icon-arrow"></use></svg></button>
+      </article>
+    </section>
+
+    <section class="view" id="plan-view" data-view="plan" aria-labelledby="plan-title" hidden>
+      <div class="page-heading">
+        <div><p class="eyebrow"><span class="eyebrow-dot"></span> Plan with purpose</p><h1 id="plan-title" tabindex="-1">Your study plan</h1><p>A realistic schedule that makes room for learning, revision, and practice.</p></div>
+        <button class="button button-secondary" id="edit-plan-button" type="button" hidden><svg class="icon"><use href="#icon-edit"></use></svg> Edit plan</button>
+      </div>
+
+      <div class="plan-builder-layout" id="plan-builder-layout">
+        <section class="panel builder-panel" aria-labelledby="plan-form-title">
+          <div class="builder-heading"><span class="builder-icon"><svg class="icon"><use href="#icon-bolt"></use></svg></span><div><p class="section-kicker">Plan generator</p><h2 id="plan-form-title">Build your path to exam day</h2></div></div>
+          <form id="plan-form" novalidate>
+            <div class="form-row">
+              <div class="field-group">
+                <label for="exam-date">Exam date</label>
+                <div class="input-with-icon"><svg class="icon"><use href="#icon-calendar"></use></svg><input type="date" id="exam-date" name="examDate" required></div>
+                <p class="field-hint">Your plan ends the day before the exam.</p>
+              </div>
+              <div class="field-group">
+                <label for="study-hours">Study hours per day</label>
+                <div class="input-with-icon"><svg class="icon"><use href="#icon-clock"></use></svg><input type="number" id="study-hours" name="studyHours" min="0.5" max="16" step="0.5" value="3" required></div>
+                <p class="field-hint">Choose a pace you can sustain.</p>
+              </div>
+            </div>
+            <div class="field-group">
+              <div class="label-row"><label for="topics-input">Subjects and topics</label><span id="topic-count">0 topics</span></div>
+              <textarea id="topics-input" name="topics" rows="8" placeholder="Biology: Cell division&#10;Biology: Genetics&#10;Chemistry: Atomic structure&#10;Mathematics: Integration" required aria-describedby="topics-help plan-form-error"></textarea>
+              <p class="field-hint" id="topics-help">One topic per line. Use <strong>Subject: Topic</strong> to group your sessions.</p>
+            </div>
+            <p class="form-error" id="plan-form-error" role="alert"></p>
+            <div class="form-actions">
+              <button class="button button-primary" type="submit"><svg class="icon"><use href="#icon-bolt"></use></svg><span id="generate-button-label">Generate my plan</span><svg class="icon arrow-icon"><use href="#icon-arrow"></use></svg></button>
+              <button class="button button-quiet" id="cancel-plan-edit" type="button" hidden>Cancel</button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="plan-guide" aria-labelledby="plan-guide-title">
+          <span class="guide-label">A smarter schedule</span>
+          <h2 id="plan-guide-title">Learn first.<br>Remember more.</h2>
+          <ol class="guide-steps">
+            <li><span>01</span><div><h3>Spread it out</h3><p>Topics are balanced across your available study days.</p></div></li>
+            <li><span>02</span><div><h3>Make time to revise</h3><p>The final 2–3 days are protected for review and a mock test.</p></div></li>
+            <li><span>03</span><div><h3>Check it off</h3><p>Small daily wins keep your momentum visible.</p></div></li>
+          </ol>
+          <div class="guide-note"><svg class="icon"><use href="#icon-lock"></use></svg><p>No account needed. Your plan is saved automatically on this device.</p></div>
+        </aside>
+      </div>
+
+      <div id="plan-output" hidden>
+        <article class="plan-overview panel">
+          <div class="plan-overview-main">
+            <div class="plan-overview-heading"><span class="stat-icon purple"><svg class="icon"><use href="#icon-target"></use></svg></span><div><p class="section-kicker">Your roadmap</p><h2 id="plan-overview-title">Plan in progress</h2></div></div>
+            <div class="plan-progress-label"><span id="plan-progress-copy">0 of 0 tasks complete</span><strong id="plan-progress-percent">0%</strong></div>
+            <div class="progress-track progress-track-large" id="plan-progress" role="progressbar" aria-label="Study plan completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="plan-progress-bar"></span></div>
+          </div>
+          <dl class="plan-meta">
+            <div><dt>Exam date</dt><dd id="plan-exam-date">—</dd></div>
+            <div><dt>Daily pace</dt><dd id="plan-daily-hours">—</dd></div>
+            <div><dt>Revision</dt><dd id="plan-revision-days">—</dd></div>
+          </dl>
+        </article>
+        <div class="schedule-toolbar"><div><h2>Day by day</h2><p id="schedule-caption"></p></div><div class="toolbar-actions"><button class="button button-quiet button-small" id="jump-today" type="button">Jump to today</button><button class="button button-quiet button-small" id="toggle-all-days" type="button">Expand all</button></div></div>
+        <div class="schedule-list" id="schedule-list"></div>
+      </div>
+    </section>
+
+    <section class="view" id="flashcards-view" data-view="flashcards" aria-labelledby="flashcards-title" hidden>
+      <div id="flashcard-home">
+        <div class="page-heading">
+          <div><p class="eyebrow"><span class="eyebrow-dot"></span> Learn by recalling</p><h1 id="flashcards-title" tabindex="-1">Flashcards</h1><p>Turn tricky topics into quick questions. Missed cards come back sooner.</p></div>
+          <div class="page-heading-actions"><button class="button button-secondary" id="add-card-button" type="button"><svg class="icon"><use href="#icon-plus"></use></svg> Add card</button><button class="button button-primary" id="start-quiz-button" type="button"><svg class="icon"><use href="#icon-play"></use></svg> Quiz me</button></div>
+        </div>
+
+        <div class="flashcard-stats stats-grid" aria-label="Flashcard overview">
+          <article class="stat-card"><div class="stat-card-top"><span class="stat-icon purple"><svg class="icon"><use href="#icon-cards"></use></svg></span><span class="stat-label">Total cards</span></div><p class="stat-value" id="card-stat-total">0</p><p class="stat-caption" id="card-stat-topics">Across 0 topics</p></article>
+          <article class="stat-card"><div class="stat-card-top"><span class="stat-icon orange"><svg class="icon"><use href="#icon-clock"></use></svg></span><span class="stat-label">Due for review</span></div><p class="stat-value" id="card-stat-due">0</p><p class="stat-caption">Ready when you are</p></article>
+          <article class="stat-card"><div class="stat-card-top"><span class="stat-icon green"><svg class="icon"><use href="#icon-check"></use></svg></span><span class="stat-label">Recall rate</span></div><p class="stat-value" id="card-stat-recall">—</p><p class="stat-caption" id="card-stat-reviewed">No reviews yet</p></article>
+        </div>
+
+        <div class="empty-state panel" id="flashcard-empty">
+          <div class="empty-illustration cards-illustration" aria-hidden="true"><span class="empty-card card-back-two"></span><span class="empty-card card-back-one"></span><span class="empty-card card-front"><svg class="icon"><use href="#icon-plus"></use></svg></span></div>
+          <h2>Your deck starts with one card</h2><p>Add a question and answer for anything you want to remember.</p>
+          <button class="button button-primary" id="empty-add-card-button" type="button"><svg class="icon"><use href="#icon-plus"></use></svg> Create my first card</button>
+        </div>
+
+        <section class="panel library-panel" id="flashcard-library" aria-labelledby="library-title" hidden>
+          <div class="library-toolbar">
+            <div><p class="section-kicker">Your collection</p><h2 id="library-title">Card library</h2></div>
+            <div class="library-filters">
+              <label class="search-field"><span class="sr-only">Search flashcards</span><svg class="icon"><use href="#icon-cards"></use></svg><input type="search" id="card-search" placeholder="Search cards…"></label>
+              <label class="select-field"><span class="sr-only">Filter cards by topic</span><select id="card-topic-filter"><option value="all">All topics</option></select></label>
+            </div>
+          </div>
+          <p class="library-results" id="library-results" aria-live="polite"></p>
+          <div class="flashcard-list" id="flashcard-list"></div>
+        </section>
+      </div>
+
+      <section class="quiz-shell" id="quiz-shell" aria-labelledby="quiz-title" hidden>
+        <div class="quiz-topbar"><button class="button button-quiet" id="end-quiz-button" type="button"><svg class="icon icon-back"><use href="#icon-arrow"></use></svg> End session</button><div class="quiz-session-label"><span class="live-dot"></span><h1 id="quiz-title" tabindex="-1">Study session</h1></div><span class="quiz-count" id="quiz-count">0 reviewed</span></div>
+        <div class="quiz-progress-track" aria-hidden="true"><span id="quiz-session-progress"></span></div>
+        <div id="quiz-active">
+          <article class="quiz-card" id="quiz-card">
+            <div class="quiz-card-header"><span class="topic-pill" id="quiz-card-topic">Topic</span><span class="quiz-card-number" id="quiz-card-number">Card 01</span></div>
+            <div class="quiz-question-wrap"><p class="quiz-side-label">Question</p><h2 id="quiz-question"></h2></div>
+            <div class="quiz-answer" id="quiz-answer-wrap" hidden><p class="quiz-side-label">Answer</p><p id="quiz-answer"></p></div>
+            <div class="quiz-card-footer"><span id="quiz-card-hint"><svg class="icon"><use href="#icon-cards"></use></svg> Take a moment to recall</span><span class="keyboard-hint">Press <kbd>Space</kbd> to reveal</span></div>
+          </article>
+          <div class="quiz-controls" id="quiz-controls">
+            <button class="button button-primary button-large" id="reveal-answer-button" type="button">Show answer <span class="key-badge">Space</span></button>
+            <div class="answer-controls" id="answer-controls" hidden>
+              <p>How well did you remember it?</p>
+              <div><button class="button button-missed" id="mark-missed-button" type="button"><svg class="icon"><use href="#icon-close"></use></svg> Missed it <span class="key-badge">1</span></button><button class="button button-correct" id="mark-correct-button" type="button"><svg class="icon"><use href="#icon-check"></use></svg> Got it <span class="key-badge">2</span></button></div>
+              <p class="answer-control-hint">Missed cards return sooner in this session.</p>
+            </div>
+          </div>
+        </div>
+        <div class="quiz-complete panel" id="quiz-complete" hidden>
+          <span class="completion-mark"><svg class="icon"><use href="#icon-check"></use></svg></span><p class="eyebrow">Session complete</p><h2>Nice work. That’s progress.</h2><p id="quiz-complete-copy"></p>
+          <div class="quiz-results"><div><strong id="quiz-result-total">0</strong><span>Reviewed</span></div><div><strong id="quiz-result-correct">0</strong><span>Got it</span></div><div><strong id="quiz-result-missed">0</strong><span>To revisit</span></div></div>
+          <div class="quiz-complete-actions"><button class="button button-secondary" id="practice-again-button" type="button"><svg class="icon"><use href="#icon-shuffle"></use></svg> Practice again</button><button class="button button-primary" id="return-to-deck-button" type="button">Back to my deck <svg class="icon"><use href="#icon-arrow"></use></svg></button></div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="app-footer"><p><span class="footer-brand">StudyDeck.</span> A little progress, every day.</p><p>Made for focused learners. <span aria-hidden="true">✦</span> No accounts, no tracking.</p></footer>
+
+  <dialog class="app-dialog card-dialog" id="card-dialog" aria-labelledby="card-dialog-title">
+    <form id="card-form" novalidate>
+      <div class="dialog-header"><div><p class="section-kicker">Build your deck</p><h2 id="card-dialog-title">Add a flashcard</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog="card-dialog" aria-label="Close dialog"><svg class="icon"><use href="#icon-close"></use></svg></button></div>
+      <input type="hidden" id="card-id">
+      <div class="field-group"><label for="card-topic">Subject or topic</label><input type="text" id="card-topic" list="topic-suggestions" maxlength="100" placeholder="e.g. Biology: Cell division" required><datalist id="topic-suggestions"></datalist><p class="field-hint">Use the same name to group related cards.</p></div>
+      <div class="field-group"><label for="card-question">Question</label><textarea id="card-question" rows="3" maxlength="1000" placeholder="What do you want to recall?" required></textarea></div>
+      <div class="field-group"><label for="card-answer">Answer</label><textarea id="card-answer" rows="4" maxlength="2000" placeholder="Keep it clear and concise." required></textarea></div>
+      <p class="form-error" id="card-form-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog="card-dialog">Cancel</button><button class="button button-primary" type="submit" id="save-card-button"><svg class="icon"><use href="#icon-plus"></use></svg> Add to deck</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="app-dialog data-dialog" id="data-dialog" aria-labelledby="data-dialog-title">
+    <div class="dialog-header"><div><p class="section-kicker">Your data, your control</p><h2 id="data-dialog-title">Backup & restore</h2></div><button class="icon-button dialog-close" type="button" data-close-dialog="data-dialog" aria-label="Close dialog"><svg class="icon"><use href="#icon-close"></use></svg></button></div>
+    <p class="dialog-intro">StudyDeck saves automatically in this browser. Export a backup before clearing browser data or switching devices.</p>
+    <section class="data-option"><span class="data-option-icon"><svg class="icon"><use href="#icon-download"></use></svg></span><div><h3>Export your data</h3><p>Download your plan, progress, flashcards, and settings as a JSON file.</p><button class="button button-secondary button-small" id="export-data-button" type="button"><svg class="icon"><use href="#icon-download"></use></svg> Download backup</button></div></section>
+    <section class="data-option"><span class="data-option-icon"><svg class="icon"><use href="#icon-upload"></use></svg></span><div><h3>Import a backup</h3><p>Choose a StudyDeck JSON file. Importing replaces the data currently in this browser.</p><label class="file-picker" for="import-file"><svg class="icon"><use href="#icon-file"></use></svg><span id="import-file-label">Choose a JSON file</span><input type="file" id="import-file" accept=".json,application/json"></label><button class="button button-primary button-small" id="import-data-button" type="button" disabled><svg class="icon"><use href="#icon-upload"></use></svg> Import & replace data</button></div></section>
+    <p class="form-error" id="import-error" role="alert"></p>
+    <div class="data-dialog-footer"><svg class="icon"><use href="#icon-lock"></use></svg> Files are processed locally and never uploaded.</div>
+  </dialog>
+
+  <div class="toast-region" aria-live="polite" aria-atomic="true"><div class="toast" id="toast" hidden><span class="toast-icon"><svg class="icon"><use href="#icon-check"></use></svg></span><span id="toast-message"></span><button class="icon-button" id="dismiss-toast" type="button" aria-label="Dismiss notification"><svg class="icon"><use href="#icon-close"></use></svg></button></div></div>
+</body>
+</html>

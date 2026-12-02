@@ -9,6 +9,7 @@
 
   let toastTimer;
   let countdownTimer;
+  let quizSession = null;
   let state = loadState();
 
   // ---------------------------------------------------------------------------
@@ -191,7 +192,7 @@
     };
     document.title = titles[activeView];
     if (focusHeading) {
-      const heading = $(`#${activeView}-view h1`);
+      const heading = $$(`#${activeView}-view h1`).find((element) => !element.closest('[hidden]'));
       if (heading) heading.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -702,11 +703,366 @@
     document.addEventListener('change', handleTaskChange);
   }
 
+  // ---------------------------------------------------------------------------
+  // Flashcard library and lightweight spaced repetition
+  // ---------------------------------------------------------------------------
+
+  function cardTopics() {
+    return [...new Set(state.cards.map((card) => card.topic).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b));
+  }
+
+  function openCardDialog(cardId = null) {
+    const form = $('#card-form');
+    form.reset();
+    $('#card-form-error').textContent = '';
+    $('#card-id').value = '';
+    const suggestions = new Set(cardTopics());
+    state.topics.forEach((topic) => suggestions.add(topic.subject === 'General' ? topic.title : `${topic.subject}: ${topic.title}`));
+    $('#topic-suggestions').innerHTML = [...suggestions].sort().map((topic) => `<option value="${escapeHTML(topic)}"></option>`).join('');
+
+    const card = cardId ? state.cards.find((entry) => entry.id === cardId) : null;
+    if (card) {
+      $('#card-dialog-title').textContent = 'Edit flashcard';
+      $('#save-card-button').innerHTML = `${icon('check')} Save changes`;
+      $('#card-id').value = card.id;
+      $('#card-topic').value = card.topic;
+      $('#card-question').value = card.question;
+      $('#card-answer').value = card.answer;
+    } else {
+      $('#card-dialog-title').textContent = 'Add a flashcard';
+      $('#save-card-button').innerHTML = `${icon('plus')} Add to deck`;
+      const selectedTopic = $('#card-topic-filter').value;
+      if (selectedTopic && selectedTopic !== 'all') $('#card-topic').value = selectedTopic;
+    }
+    $('#card-dialog').showModal();
+    window.setTimeout(() => $('#card-topic').focus(), 0);
+  }
+
+  function handleCardSubmit(event) {
+    event.preventDefault();
+    const topic = $('#card-topic').value.trim().replace(/\s+/g, ' ');
+    const question = $('#card-question').value.trim();
+    const answer = $('#card-answer').value.trim();
+    const error = $('#card-form-error');
+    $$('#card-form [aria-invalid="true"]').forEach((field) => field.removeAttribute('aria-invalid'));
+    let invalidField = null;
+    let message = '';
+    if (!topic) {
+      message = 'Give this card a subject or topic so you can find it later.';
+      invalidField = $('#card-topic');
+    } else if (!question) {
+      message = 'Add a question or prompt for the front of the card.';
+      invalidField = $('#card-question');
+    } else if (!answer) {
+      message = 'Add the answer you want to recall.';
+      invalidField = $('#card-answer');
+    } else if (topic.length > 100 || question.length > 1000 || answer.length > 2000) {
+      message = 'This card is too long. Keep topics under 100 characters, questions under 1,000, and answers under 2,000.';
+    }
+    if (message) {
+      error.textContent = message;
+      if (invalidField) {
+        invalidField.setAttribute('aria-invalid', 'true');
+        invalidField.focus();
+      }
+      return;
+    }
+
+    const cardId = $('#card-id').value;
+    if (cardId) {
+      const card = state.cards.find((entry) => entry.id === cardId);
+      if (!card) return;
+      Object.assign(card, { topic, question, answer, updatedAt: new Date().toISOString() });
+      showToast('Flashcard updated.');
+    } else {
+      const now = new Date().toISOString();
+      state.cards.push({
+        id: uid('card'), topic, question, answer,
+        createdAt: now, updatedAt: now, dueAt: now,
+        repetitions: 0, intervalDays: 0, correctCount: 0, missedCount: 0,
+        lastResult: null, lastReviewedAt: null
+      });
+      showToast('Flashcard added to your deck.');
+    }
+    saveState();
+    $('#card-dialog').close();
+    renderAll();
+  }
+
+  function deleteCard(cardId) {
+    const card = state.cards.find((entry) => entry.id === cardId);
+    if (!card) return;
+    const approved = window.confirm(`Delete this flashcard?\n\n“${card.question.slice(0, 120)}${card.question.length > 120 ? '…' : ''}”\n\nThis cannot be undone.`);
+    if (!approved) return;
+    state.cards = state.cards.filter((entry) => entry.id !== cardId);
+    saveState();
+    renderAll();
+    showToast('Flashcard deleted.');
+  }
+
+  function dueLabel(card) {
+    if (isCardDue(card)) return 'Due now';
+    const dueDate = new Date(card.dueAt);
+    const days = calendarDaysBetween(startOfToday(), dueDate);
+    if (days <= 1) return 'Due tomorrow';
+    if (days <= 14) return `Due in ${days} days`;
+    return `Due ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(dueDate)}`;
+  }
+
+  function flashcardTemplate(card) {
+    const reviews = (Number(card.correctCount) || 0) + (Number(card.missedCount) || 0);
+    const due = isCardDue(card);
+    return `<article class="flashcard-item" data-card-id="${escapeHTML(card.id)}">
+      <div class="flashcard-item-top"><span class="topic-pill" title="${escapeHTML(card.topic)}">${escapeHTML(card.topic)}</span><span class="card-status ${due ? 'due' : 'scheduled'}">${escapeHTML(dueLabel(card))}</span></div>
+      <h3 class="flashcard-question">${escapeHTML(card.question)}</h3>
+      <details class="flashcard-answer"><summary>Show answer</summary><p>${escapeHTML(card.answer)}</p></details>
+      <div class="flashcard-item-footer"><span>${reviews ? pluralize(reviews, 'review') : 'Not reviewed yet'}</span><div class="card-item-actions">
+        <button class="icon-button" type="button" data-edit-card="${escapeHTML(card.id)}" aria-label="Edit card: ${escapeHTML(card.question.slice(0, 60))}" title="Edit card">${icon('edit')}</button>
+        <button class="icon-button delete-card" type="button" data-delete-card="${escapeHTML(card.id)}" aria-label="Delete card: ${escapeHTML(card.question.slice(0, 60))}" title="Delete card">${icon('trash')}</button>
+      </div></div>
+    </article>`;
+  }
+
+  function renderFlashcardLibrary() {
+    if (!state.cards.length) {
+      $('#flashcard-list').innerHTML = '';
+      $('#library-results').textContent = '';
+      return;
+    }
+    const topicFilter = $('#card-topic-filter');
+    const selectedTopic = cardTopics().includes(topicFilter.value) ? topicFilter.value : 'all';
+    topicFilter.value = selectedTopic;
+    const query = $('#card-search').value.trim().toLocaleLowerCase();
+    const cards = state.cards.filter((card) => {
+      const matchesTopic = selectedTopic === 'all' || card.topic === selectedTopic;
+      const haystack = `${card.topic}\n${card.question}\n${card.answer}`.toLocaleLowerCase();
+      return matchesTopic && (!query || haystack.includes(query));
+    }).sort((a, b) => {
+      const dueDifference = Number(isCardDue(b)) - Number(isCardDue(a));
+      return dueDifference || String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+    $('#library-results').textContent = `${cards.length} of ${pluralize(state.cards.length, 'card')}${selectedTopic !== 'all' ? ` in ${selectedTopic}` : ''}`;
+    $('#flashcard-list').innerHTML = cards.length
+      ? cards.map(flashcardTemplate).join('')
+      : `<div class="library-no-results"><h3>No cards match this view</h3><p>Try another topic or clear your search.</p></div>`;
+  }
+
   function renderFlashcards() {
     const hasCards = state.cards.length > 0;
     $('#flashcard-empty').hidden = hasCards;
     $('#flashcard-library').hidden = !hasCards;
     $('#start-quiz-button').disabled = !hasCards;
+    const topics = cardTopics();
+    const totalReviews = state.cards.reduce((sum, card) => sum + (Number(card.correctCount) || 0) + (Number(card.missedCount) || 0), 0);
+    const totalCorrect = state.cards.reduce((sum, card) => sum + (Number(card.correctCount) || 0), 0);
+    $('#card-stat-total').textContent = String(state.cards.length);
+    $('#card-stat-topics').textContent = `Across ${pluralize(topics.length, 'topic')}`;
+    $('#card-stat-due').textContent = String(state.cards.filter(isCardDue).length);
+    $('#card-stat-recall').textContent = totalReviews ? `${Math.round((totalCorrect / totalReviews) * 100)}%` : '—';
+    $('#card-stat-reviewed').textContent = totalReviews ? pluralize(totalReviews, 'answer', 'answers') : 'No reviews yet';
+
+    const filter = $('#card-topic-filter');
+    const selected = filter.value;
+    filter.innerHTML = `<option value="all">All topics</option>${topics.map((topic) => `<option value="${escapeHTML(topic)}">${escapeHTML(topic)}</option>`).join('')}`;
+    filter.value = topics.includes(selected) ? selected : 'all';
+    renderFlashcardLibrary();
+  }
+
+  function weightedCardChoice(cards, excludedId) {
+    const eligible = cards.length > 1 ? cards.filter((card) => card.id !== excludedId) : cards;
+    const weighted = eligible.map((card) => ({
+      card,
+      weight: 1 + (Number(card.missedCount) || 0) * 2 + (card.lastResult === 'missed' ? 4 : 0) + (isCardDue(card) ? 1 : 0)
+    }));
+    const totalWeight = weighted.reduce((sum, entry) => sum + entry.weight, 0);
+    let random = Math.random() * totalWeight;
+    for (const entry of weighted) {
+      random -= entry.weight;
+      if (random <= 0) return entry.card;
+    }
+    return weighted[weighted.length - 1].card;
+  }
+
+  function startQuiz(topic = 'all', practiceAll = false) {
+    const matchingCards = state.cards.filter((card) => topic === 'all' || card.topic === topic);
+    if (!matchingCards.length) {
+      showToast('Add a flashcard before starting a quiz.');
+      return;
+    }
+    const dueCards = matchingCards.filter(isCardDue);
+    const extraPractice = practiceAll || dueCards.length === 0;
+    const initialCards = extraPractice ? matchingCards : dueCards;
+    quizSession = {
+      topic,
+      extraPractice,
+      initialCount: initialCards.length,
+      remainingIds: initialCards.map((card) => card.id),
+      currentId: null,
+      answerVisible: false,
+      reviewed: 0,
+      correct: 0,
+      missed: 0,
+      presented: 0
+    };
+    $('#flashcard-home').hidden = true;
+    $('#quiz-shell').hidden = false;
+    $('#quiz-active').hidden = false;
+    $('#quiz-complete').hidden = true;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (extraPractice && !practiceAll) showToast('You’re all caught up—starting an extra practice session.');
+    showNextCard();
+    $('#quiz-title').focus({ preventScroll: true });
+  }
+
+  function showNextCard() {
+    if (!quizSession) return;
+    if (!quizSession.remainingIds.length) {
+      completeQuiz();
+      return;
+    }
+    const remainingCards = quizSession.remainingIds.map((id) => state.cards.find((card) => card.id === id)).filter(Boolean);
+    if (!remainingCards.length) {
+      completeQuiz();
+      return;
+    }
+    const card = weightedCardChoice(remainingCards, quizSession.currentId);
+    quizSession.currentId = card.id;
+    quizSession.answerVisible = false;
+    quizSession.presented += 1;
+    $('#quiz-card-topic').textContent = card.topic;
+    $('#quiz-card-topic').setAttribute('title', card.topic);
+    $('#quiz-card-number').textContent = `Card ${String(quizSession.presented).padStart(2, '0')}`;
+    $('#quiz-question').textContent = card.question;
+    $('#quiz-answer').textContent = card.answer;
+    $('#quiz-answer-wrap').hidden = true;
+    $('#reveal-answer-button').hidden = false;
+    $('#answer-controls').hidden = true;
+    $('#quiz-card-hint').innerHTML = `${icon('cards')} Take a moment to recall`;
+    $('.keyboard-hint').innerHTML = 'Press <kbd>Space</kbd> to reveal';
+    updateQuizProgress();
+  }
+
+  function updateQuizProgress() {
+    if (!quizSession) return;
+    $('#quiz-count').textContent = `${pluralize(quizSession.reviewed, 'answer', 'answers')}`;
+    const percent = quizSession.initialCount
+      ? Math.round(((quizSession.initialCount - quizSession.remainingIds.length) / quizSession.initialCount) * 100)
+      : 0;
+    $('#quiz-session-progress').style.width = `${Math.min(100, percent)}%`;
+  }
+
+  function revealAnswer() {
+    if (!quizSession || !quizSession.currentId || quizSession.answerVisible) return;
+    quizSession.answerVisible = true;
+    $('#quiz-answer-wrap').hidden = false;
+    $('#reveal-answer-button').hidden = true;
+    $('#answer-controls').hidden = false;
+    $('#quiz-card-hint').innerHTML = `${icon('bolt')} Honest recall makes learning stick`;
+    $('.keyboard-hint').innerHTML = '<kbd>1</kbd> Missed it · <kbd>2</kbd> Got it';
+    $('#mark-correct-button').focus({ preventScroll: true });
+  }
+
+  function gradeCurrentCard(result) {
+    if (!quizSession || !quizSession.currentId || !quizSession.answerVisible) return;
+    const card = state.cards.find((entry) => entry.id === quizSession.currentId);
+    if (!card) return;
+    const correct = result === 'correct';
+    const previousRepetitions = Number(card.repetitions) || 0;
+    card.lastReviewedAt = new Date().toISOString();
+    card.lastResult = correct ? 'correct' : 'missed';
+    if (correct) {
+      const intervals = [1, 3, 7, 14, 30, 60];
+      const interval = intervals[Math.min(previousRepetitions, intervals.length - 1)];
+      card.repetitions = previousRepetitions + 1;
+      card.intervalDays = interval;
+      card.correctCount = (Number(card.correctCount) || 0) + 1;
+      card.dueAt = new Date(Date.now() + interval * 86400000).toISOString();
+      quizSession.remainingIds = quizSession.remainingIds.filter((id) => id !== card.id);
+      quizSession.correct += 1;
+    } else {
+      // A miss is due immediately and receives extra weight in the random queue.
+      card.repetitions = 0;
+      card.intervalDays = 0;
+      card.missedCount = (Number(card.missedCount) || 0) + 1;
+      card.dueAt = new Date().toISOString();
+      quizSession.missed += 1;
+    }
+    quizSession.reviewed += 1;
+    saveState();
+    showNextCard();
+    if (quizSession && quizSession.currentId) $('#reveal-answer-button').focus({ preventScroll: true });
+  }
+
+  function completeQuiz() {
+    if (!quizSession) return;
+    quizSession.currentId = null;
+    $('#quiz-active').hidden = true;
+    $('#quiz-complete').hidden = false;
+    $('#quiz-session-progress').style.width = '100%';
+    $('#quiz-result-total').textContent = String(quizSession.reviewed);
+    $('#quiz-result-correct').textContent = String(quizSession.correct);
+    $('#quiz-result-missed').textContent = String(quizSession.missed);
+    $('#quiz-complete-copy').textContent = quizSession.missed
+      ? `${pluralize(quizSession.missed, 'answer', 'answers')} needed another look. Your review history has been saved, and future sessions will prioritize the cards you find hardest.`
+      : 'A clean round of active recall. Your next reviews are scheduled to help the learning stick.';
+    $('#return-to-deck-button').focus({ preventScroll: true });
+  }
+
+  function endQuiz() {
+    const reviewed = quizSession ? quizSession.reviewed : 0;
+    quizSession = null;
+    $('#quiz-shell').hidden = true;
+    $('#flashcard-home').hidden = false;
+    renderAll();
+    $('#flashcards-title').focus({ preventScroll: true });
+    if (reviewed) showToast('Session ended. Your review progress is saved.');
+  }
+
+  function bindFlashcardEvents() {
+    $('#add-card-button').addEventListener('click', () => openCardDialog());
+    $('#empty-add-card-button').addEventListener('click', () => openCardDialog());
+    $('#card-form').addEventListener('submit', handleCardSubmit);
+    $('#card-form').addEventListener('input', () => { $('#card-form-error').textContent = ''; });
+    $$('[data-close-dialog]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const dialog = document.getElementById(button.dataset.closeDialog);
+        if (dialog) dialog.close();
+      });
+    });
+    $('#flashcard-list').addEventListener('click', (event) => {
+      const editButton = event.target.closest('[data-edit-card]');
+      const deleteButton = event.target.closest('[data-delete-card]');
+      if (editButton) openCardDialog(editButton.dataset.editCard);
+      if (deleteButton) deleteCard(deleteButton.dataset.deleteCard);
+    });
+    $('#card-search').addEventListener('input', renderFlashcardLibrary);
+    $('#card-topic-filter').addEventListener('change', renderFlashcardLibrary);
+    $('#start-quiz-button').addEventListener('click', () => startQuiz($('#card-topic-filter').value));
+    $('#reveal-answer-button').addEventListener('click', revealAnswer);
+    $('#mark-missed-button').addEventListener('click', () => gradeCurrentCard('missed'));
+    $('#mark-correct-button').addEventListener('click', () => gradeCurrentCard('correct'));
+    $('#end-quiz-button').addEventListener('click', endQuiz);
+    $('#return-to-deck-button').addEventListener('click', endQuiz);
+    $('#practice-again-button').addEventListener('click', () => {
+      if (quizSession) startQuiz(quizSession.topic, true);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (!quizSession || !quizSession.currentId || currentView() !== 'flashcards') return;
+      if (event.altKey || event.ctrlKey || event.metaKey || $('dialog[open]')) return;
+      const target = event.target;
+      if (target.matches('input, textarea, select') || target.isContentEditable) return;
+      if (event.code === 'Space' && !quizSession.answerVisible) {
+        event.preventDefault();
+        revealAnswer();
+      } else if (event.key === '1' && quizSession.answerVisible) {
+        event.preventDefault();
+        gradeCurrentCard('missed');
+      } else if (event.key === '2' && quizSession.answerVisible) {
+        event.preventDefault();
+        gradeCurrentCard('correct');
+      }
+    });
   }
 
   function renderAll() {
@@ -740,13 +1096,15 @@
 
     const openDeck = () => {
       window.location.hash = 'flashcards';
-      if (!state.cards.length) showToast('Add your first flashcard, then come back for a quiz.');
+      if (state.cards.length) startQuiz('all');
+      else showToast('Add your first flashcard, then come back for a quiz.');
     };
     $('#dashboard-quiz-cta').addEventListener('click', openDeck);
     $('#review-quiz-cta').addEventListener('click', openDeck);
 
     window.addEventListener('storage', (event) => {
       if (event.key !== STORAGE_KEY) return;
+      if (quizSession) endQuiz();
       state = loadState();
       renderAll();
     });
@@ -757,6 +1115,7 @@
     $('#today-date-chip').textContent = formatDate(toISODate(startOfToday()), { weekday: 'short', year: undefined });
     bindShellEvents();
     bindPlanEvents();
+    bindFlashcardEvents();
     renderNavigation();
     renderAll();
     window.clearInterval(countdownTimer);
